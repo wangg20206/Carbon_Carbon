@@ -1,0 +1,13 @@
+實作驗證
+
+功能測試：13 項，涵蓋登入、直接內頁存取、點數、臺北跨日、實際 QR 編解碼、紀錄篩選、資料區隔、資料毀損、相機拒絕與離頁清理。
+介面流程以 happy-dom 執行，並非真實手機測試。
+
+GATE: ERROR (consistency.mjs could not walk 1440, 390; check.mjs could not run (exit 2: no Chrome found (set CHROME_PATH)))
+設計 skill 的 Edge 截圖逾時；獨立 Chrome headless 的檢查也遭遇本機瀏覽器連線中斷。
+尚未完成真實瀏覽器的桌機、平板與手機截圖驗收，以及實體手機相機測試。
+copy-lint 靜態檢查：0 FAIL / 0 WARN（應用內容由 JavaScript 產生，僅代表 HTML 殼層）。
+無測試結果豁免，未修改 skill 的套件或檢查器。
+
+視覺依使用者要求：登入優先，未登入不展示內容；森林綠與暖白，一致的字級、卡片及響應式導覽。
+展示版未加入行銷型頁面分段、滾動效果，優先符合使用者指定的乾淨入口。
