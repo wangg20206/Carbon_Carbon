@@ -1,14 +1,76 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {Window} from 'happy-dom';import * as domain from '../dist/domain.js';
-const appSource=fs.readFileSync(new URL('../dist/app.js',import.meta.url),'utf8').replace(/^import[^\n]+\n/m,'const {ACTIONS,STATIONS,dayKey,normalizeStudentId,parseStation,hasClaim,makeRecord,validateRecords,totals,recentDays}=window.__domain;\n');
-const SESSION='campus-carbon:session:v1',PREFIX='campus-carbon:records:v1:';const tick=()=>new Promise(r=>setTimeout(r,30));
-function createApp(hash='/dashboard',seed={}){const w=new Window({url:'https://campus.example/#'+hash,settings:{disableCSSFileLoading:true,disableJavaScriptFileLoading:true,enableJavaScriptEvaluation:true,suppressInsecureJavaScriptEnvironmentWarning:true}});w.document.body.innerHTML='<div id="app"></div><div id="toast"></div><dialog id="confirm-dialog"></dialog>';w.__domain=domain;for(const [key,value] of Object.entries(seed))w.localStorage.setItem(key,value);w.HTMLDialogElement.prototype.showModal=function(){this.open=true;this.setAttribute('open','');};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.removeAttribute('open');};w.eval(appSource);return w;}
-async function login(w,id='s001',name='減碳同學'){await tick();w.document.querySelector('#login-name').value=name;w.document.querySelector('#login-id').value=id;w.document.querySelector('#login-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();}
-async function claim(w,station){w.location.hash='/scan';await tick();w.document.querySelector('#station-code').value=station;w.document.querySelector('#manual-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));const check=w.document.querySelector('#claim-check');assert.ok(check,'confirmation checkbox');assert.equal(w.document.querySelector('#claim-submit').disabled,true);check.checked=true;check.dispatchEvent(new w.Event('change',{bubbles:true}));const form=w.document.querySelector('#claim-form');form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();}
-test('內頁強制先登入，驗證欄位，登出及返回後不顯示內容',async()=>{const w=createApp('/records');try{assert.ok(w.document.querySelector('#login-form'));assert.equal(w.document.querySelector('.shell'),null);assert.equal(w.location.hash,'#/login');w.document.querySelector('#login-form').dispatchEvent(new w.Event('submit',{cancelable:true}));assert.ok(w.document.querySelector('#name-error').textContent);await login(w);assert.ok(w.document.querySelector('.shell'));assert.equal(JSON.parse(w.sessionStorage.getItem(SESSION)).id,'S001');w.document.querySelector('[data-logout]').click();await tick();assert.equal(w.document.querySelector('.shell'),null);w.location.hash='/records';await tick();assert.ok(w.document.querySelector('#login-form'));}finally{await w.happyDOM.close();}});
-test('三類行動入帳與圖表一致；雙擊及重複領取不增加；可篩選紀錄',async()=>{const w=createApp();try{await login(w);for(const station of ['BUS01','PLATE01','AC01'])await claim(w,station);let records=JSON.parse(w.localStorage.getItem(PREFIX+'S001'));assert.equal(records.length,3);assert.deepEqual(domain.totals(records),{points:60,carbon:.75,count:3});w.document.querySelector('#station-code').value='BUS01';w.document.querySelector('#manual-form').dispatchEvent(new w.Event('submit',{cancelable:true}));assert.match(w.document.querySelector('#toast').textContent,/今天已領取/);assert.equal(JSON.parse(w.localStorage.getItem(PREFIX+'S001')).length,3);w.location.hash='/dashboard';await tick();assert.match(w.document.querySelector('.stats-grid').textContent,/60/);assert.match(w.document.querySelector('.stats-grid').textContent,/0.75/);w.location.hash='/records';await tick();assert.equal(w.document.querySelectorAll('.record-row').length,3);const select=w.document.querySelector('#record-filter');select.value='plate';select.dispatchEvent(new w.Event('change'));assert.equal(w.document.querySelectorAll('.record-row').length,1);assert.match(w.document.querySelector('#records-summary').textContent,/10 點/);}finally{await w.happyDOM.close();}});
-test('不同展示學號區隔；同一學號重新登入保留紀錄',async()=>{const w=createApp();try{await login(w,'S001');await claim(w,'BUS01');w.document.querySelector('[data-logout]').click();await tick();await login(w,'S002');assert.match(w.document.querySelector('.stat-value').textContent,/^0/);w.document.querySelector('[data-logout]').click();await tick();await login(w,'s001');assert.match(w.document.querySelector('.stat-value').textContent,/^30/);}finally{await w.happyDOM.close();}});
-test('先掃碼後登入回到確認頁；未知據點被拒絕',async()=>{const w=createApp('/check-in?station=PLATE01&v=1');try{assert.ok(w.document.querySelector('#login-form'));await login(w);assert.ok(w.document.querySelector('dialog').open);assert.match(w.document.querySelector('#dialog-title').textContent,/自備餐盤/);w.document.querySelector('#dialog-close').click();w.location.hash='/scan';await tick();w.document.querySelector('#station-code').value='EVIL';w.document.querySelector('#manual-form').dispatchEvent(new w.Event('submit',{cancelable:true}));assert.match(w.document.querySelector('#station-error').textContent,/找不到/);}finally{await w.happyDOM.close();}});
-test('毀損資料不覆寫、不發點；姓名作為文字呈現',async()=>{const raw='bad-json',w=createApp('/dashboard',{[PREFIX+'S001']:raw});try{await login(w,'S001','<img src=x onerror=alert(1)>');assert.ok(w.document.querySelector('.notice.error'));assert.equal(w.document.querySelector('img'),null);w.location.hash='/scan';await tick();w.document.querySelector('#station-code').value='BUS01';w.document.querySelector('#manual-form').dispatchEvent(new w.Event('submit',{cancelable:true}));assert.equal(w.document.querySelector('dialog').open,false);assert.equal(w.localStorage.getItem(PREFIX+'S001'),raw);}finally{await w.happyDOM.close();}});
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { renderHomePage, renderLoginPage } from '../dist/pages-home.js';
+import { renderBusPage, renderPowerPage, renderPlatePage, renderTasksPage, renderRecordsPage } from '../dist/pages-energy.js';
+import { renderCommunityPage, renderShopPage, renderBooksPage, renderProfilePage, renderAiPage } from '../dist/pages-life.js';
+import { NKUST_CAMPUSES, NEWS_ITEMS, SHOP_ITEMS_SEED, AVATAR_PRESETS, PLATE_MACHINES } from '../server/constants.js';
 
-test('相機權限拒絕可改輸碼；切換頁面會停止相機',async()=>{const w=createApp();try{await login(w);w.location.hash='/scan';await tick();w.jsQR=()=>null;Object.defineProperty(w,'isSecureContext',{value:true,configurable:true});let mode='deny',stops=0;Object.defineProperty(w.navigator,'mediaDevices',{value:{getUserMedia:async()=>{if(mode==='deny'){const e=new Error('denied');e.name='NotAllowedError';throw e;}return {getTracks:()=>[{stop:()=>stops++}]};}},configurable:true});Object.defineProperty(w.HTMLVideoElement.prototype,'srcObject',{configurable:true,get(){return this._testStream;},set(value){this._testStream=value;}});w.HTMLVideoElement.prototype.play=async()=>{};w.HTMLVideoElement.prototype.pause=()=>{};w.document.querySelector('#start-camera').click();await tick();assert.match(w.document.querySelector('#camera-help').textContent,/相機權限未開啟/);assert.equal(w.document.querySelector('#start-camera').disabled,false);assert.ok(w.document.querySelector('#manual-form'));mode='success';w.document.querySelector('#start-camera').click();await tick();assert.equal(w.document.querySelector('#camera-video').hidden,false,w.document.querySelector('#camera-help').textContent);w.location.hash='/dashboard';await tick();assert.equal(stops,1);}finally{await w.happyDOM.close();}});
-test('掃描權限尚未回覆就離開頁面，後到的相機串流仍會關閉',async()=>{const w=createApp();try{await login(w);w.location.hash='/scan';await tick();w.jsQR=()=>null;Object.defineProperty(w,'isSecureContext',{value:true,configurable:true});let finish,stops=0;Object.defineProperty(w.navigator,'mediaDevices',{value:{getUserMedia:()=>new Promise(r=>finish=r)},configurable:true});w.document.querySelector('#start-camera').click();w.location.hash='/records';await tick();finish({getTracks:()=>[{stop:()=>stops++}]});await tick();assert.equal(stops,1);assert.equal(w.document.querySelector('#camera-video'),null);}finally{await w.happyDOM.close();}});
+const baseState = {
+  lang: 'zh',
+  user: {
+    id: 'usr_1',
+    studentId: 'C113156101',
+    email: 'c113156101@nkust.edu.tw',
+    nickname: '高科綠旅人',
+    avatar: 'otter',
+    points: 185,
+    totalCarbon: 4.82,
+    pet: { petName: '小綠芽', level: 2, stageZh: '校園嫩芽', stageEn: 'Campus Sprout', exp: 120, nextExp: 200, progressPct: 33 }
+  },
+  bootstrap: {
+    campuses: NKUST_CAMPUSES,
+    departments: ['資訊管理系'],
+    news: NEWS_ITEMS,
+    avatars: AVATAR_PRESETS,
+    busStations: { BUS_JG_F1: { code: 'BUS-JG', nameZh: '建工校區發車站', nameEn: 'Jiangong' } },
+    busDestinations: [{ id: 'first', nameZh: '第一校區', nameEn: 'First Campus' }],
+    plateMachines: PLATE_MACHINES
+  },
+  tasksData: {
+    tasks: [{ id: 'T01', titleZh: '自備環保杯購買飲品', titleEn: 'Use reusable cup', points: 15, carbon: 0.06, claimed: false }]
+  }
+};
+
+test('主頁移除右下懸浮 AI 助手與客服標籤，保留 GOTOP 與核心區塊', () => {
+  const html = renderHomePage(baseState);
+  assert.match(html, /AI 校園個人碳排放/);
+  assert.doesNotMatch(html, /float-ai-btn/);
+  assert.doesNotMatch(html, /float-support-tab/);
+  assert.match(html, /GOTOP/);
+  assert.match(html, /三翔鼎力/);
+  assert.match(html, /0800-010-487/);
+});
+
+test('登入頁不含測試帳號並具備忘記密碼驗證碼欄位', () => {
+  const html = renderLoginPage({ ...baseState, user: null, intendedRoute: 'shop' });
+  assert.doesNotMatch(html, /demo-account-box/);
+  assert.doesNotMatch(html, /Nkust2026/);
+  assert.match(html, /fp-code/);
+  assert.match(html, /取得驗證碼/);
+});
+
+test('餐盤頁改為掃描專屬 QR Code 投入實體機器；每日任務僅 1 項並由 AI 判斷', () => {
+  const plateHtml = renderPlatePage(baseState);
+  assert.match(plateHtml, /掃描專屬機器 QR Code/);
+  assert.match(plateHtml, /PLATE-M01/);
+  assert.doesNotMatch(plateHtml, /plate-snap-btn/);
+  assert.doesNotMatch(plateHtml, /type="file"/);
+
+  const tasksHtml = renderTasksPage(baseState);
+  assert.match(tasksHtml, /task-verify-form/);
+  assert.doesNotMatch(tasksHtml, /新手必做|首日指定/);
+
+  const aiHtml = renderAiPage(baseState);
+  assert.doesNotMatch(aiHtml, /首次登入當天/);
+});
+
+test('其餘各頁皆可正常渲染且語系切換正確', () => {
+  assert.match(renderHomePage({ ...baseState, lang: 'en' }), /AI Campus Personal Carbon/);
+  assert.match(renderBusPage(baseState), /校車搭乘/);
+  assert.match(renderPowerPage(baseState), /室內省電/);
+  assert.match(renderRecordsPage(baseState), /近 3 個月/);
+  assert.match(renderCommunityPage(baseState), /好友名單/);
+  assert.match(renderShopPage({ ...baseState, shopData: { points: 185, items: SHOP_ITEMS_SEED, stores: [], orders: [] } }), /竹漿抽取式衛生紙/);
+  assert.match(renderBooksPage(baseState), /二手書刊登/);
+  assert.match(renderProfilePage(baseState), /刪除我的帳號/);
+});

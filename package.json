@@ -1,11 +1,13 @@
 {
-  "name": "ai-campus-carbon",
-  "version": "1.0.0",
+  "name": "ai-campus-personal-carbon",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test",
-    "preview": "node scripts/serve.mjs"
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "preview": "node server.js",
+    "test": "node --test"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4"

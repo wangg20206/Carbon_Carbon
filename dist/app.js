@@ -1,49 +1,1407 @@
+import { t } from './i18n.js';
+import { renderAvatarSvg } from './avatars.js';
+import { renderHomePage, renderLoginPage } from './pages-home.js';
+import {
+  renderBusPage,
+  renderPowerPage,
+  renderPlatePage,
+  renderTasksPage,
+  renderRecordsPage
+} from './pages-energy.js';
+import {
+  renderCommunityPage,
+  renderShopPage,
+  renderBooksPage,
+  renderProfilePage,
+  renderAiPage
+} from './pages-life.js';
 
-import {ACTIONS,STATIONS,dayKey,normalizeStudentId,parseStation,hasClaim,makeRecord,validateRecords,totals,recentDays} from './domain.js';
-const app=document.querySelector('#app'),dialog=document.querySelector('#confirm-dialog');
-const SESSION='campus-carbon:session:v1',PENDING='campus-carbon:pending:v1',PREFIX='campus-carbon:records:v1:';
-let renderedUrl='',user=null,storageError='',cameraStream=null,cameraVersion=0,raf=0,lastFrame=0,toastTimer,midnightTimer;
-const iconPaths={leaf:'<path d="M4 15C4 6 12 3 21 3c0 11-4 18-13 18"/><path d="m3 22 14-14"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',scan:'<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M3 12h18"/><path d="M7 7h3v3H7zm7 0h3v3h-3zM7 15h3v3H7zm7 0h3v3h-3z"/>',history:'<path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7"/><path d="M12 7v5l3 2"/>',arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',chevron:'<path d="m9 5 7 7-7 7"/>',down:'<path d="m6 9 6 6 6-6"/>',logout:'<path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4m6-15 6 7-6 7m-7-7h13"/>',lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',bus:'<rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 11h16M8 3v8m8-8v8M7 19v2m10-2v2"/><path d="M7 15h1m8 0h1"/>',utensils:'<path d="M4 3v5a3 3 0 0 0 6 0V3M7 3v18m13 0V3c-4 2-5 5-5 9h5"/>',wind:'<path d="M3 8h12a3 3 0 1 0-3-3M2 12h17a3 3 0 1 1-3 3M3 17h6a2 2 0 1 1-2 2"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M12 6v12m3-9h-4a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4H9"/>',check:'<path d="m5 12 4 4L19 6"/>',checkCircle:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',spark:'<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3z"/>',camera:'<path d="M8 6 10 3h4l2 3h4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="4"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18"/>',globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a20 20 0 0 0 0 18 20 20 0 0 0 0-18z"/>',stop:'<rect x="5" y="5" width="14" height="14" rx="2"/>'};
-const I=(name,cls='')=>'<svg class="icon '+cls+'" aria-hidden="true" viewBox="0 0 24 24">'+(iconPaths[name]||iconPaths.leaf)+'</svg>';
-const mark=()=>'<svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="18" fill="#256343"/><path d="M18 38c0-16 14-22 30-22 0 19-7 31-23 30m-7 4 23-25" fill="none" stroke="#f2f5df" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const num=n=>new Intl.NumberFormat('zh-TW',{maximumFractionDigits:0}).format(n);
-const carbon=n=>n.toFixed(2);
-const dateLabel=iso=>new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(iso));
-const navItems=[['dashboard','grid','碳排儀表板'],['scan','scan','掃碼集點'],['records','history','行動紀錄']];
-function readUser(){try{const u=JSON.parse(sessionStorage.getItem(SESSION));return u&&typeof u.name==='string'&&u.name.length<=30&&typeof u.id==='string'&&/^[A-Z0-9_-]{1,30}$/.test(u.id)?u:null;}catch{return null;}}
-function recordsKey(){return PREFIX+encodeURIComponent(user.id);}
-function loadRecords(){try{const raw=localStorage.getItem(recordsKey());const records=raw===null?[]:validateRecords(JSON.parse(raw));storageError='';return records.sort((a,b)=>b.at.localeCompare(a.at));}catch(e){storageError=e instanceof SyntaxError?'紀錄格式無法讀取，原始資料已保留。':e.message||'瀏覽器無法存取紀錄。';return [];}}
-function notify(message,error=false){const t=document.querySelector('#toast');t.textContent=message;t.classList.toggle('error-toast',error);t.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('visible'),5000);}
-function routeInfo(){const hash=location.hash.slice(1);const [path,query]=hash.split('?');return {route:(path||'/').replace(/^\//,''),params:new URLSearchParams(query||'')};}
-function setRoute(path,replace=false){if(replace){history.replaceState(null,'','#/'+path);render();}else if(location.hash==='#/'+path){render();}else{location.hash='/'+path;}}
-function rememberStation(params){const id=(params.get('station')||'').toUpperCase();if(params.get('v')==='1'&&STATIONS[id]){try{sessionStorage.setItem(PENDING,id);}catch{}return true;}return false;}
-function pendingStation(){try{const id=sessionStorage.getItem(PENDING);sessionStorage.removeItem(PENDING);return STATIONS[id]?id:null;}catch{return null;}}
-function loginPage(){document.body.className='is-login';app.innerHTML='<div class="login-page"><header class="login-header">'+mark()+'<div class="login-wordmark">AI 校園<span>CAMPUS CARBON</span></div></header><div class="brand-orbit orbit-left" aria-hidden="true"></div><div class="brand-orbit orbit-right" aria-hidden="true"></div><div class="leaf-decor leaf-one" aria-hidden="true">'+I('leaf')+'</div><div class="leaf-decor leaf-two" aria-hidden="true">'+I('leaf')+'</div><main id="main" class="login-main"><section class="login-panel hero" data-enter aria-labelledby="login-title"><div class="login-top">'+mark()+'<span class="pill"><span class="dot"></span>展示登入</span></div><h1 id="login-title">AI 校園<br>碳排放收集網站</h1><p class="login-intro">記錄校園裡的減碳行動。<br>從今天開始，收集你的每一份改變。</p><form id="login-form" class="login-form" novalidate><div class="field"><label for="login-name">展示姓名</label><input id="login-name" name="name" autocomplete="nickname" placeholder="怎麼稱呼你" maxlength="30" aria-describedby="name-error" required><p id="name-error" class="field-error"></p></div><div class="field"><label for="login-id">展示學號</label><input id="login-id" name="studentId" autocomplete="off" placeholder="例如 S2026001" maxlength="30" aria-describedby="id-hint id-error" required spellcheck="false" autocapitalize="characters"><p id="id-hint" class="field-hint">請使用虛構學號，無須提供真實個人資料。</p><p id="id-error" class="field-error"></p></div><p id="login-error" class="field-error" role="alert"></p><button type="submit" class="btn btn--primary full">登入校園 '+I('arrow','m-arrow')+'</button></form><p class="login-footnote">'+I('lock')+'展示資料僅保存在此瀏覽器</p></section></main><footer class="login-footer">AI 校園碳排放收集網站 · 互動展示版</footer></div>';
- document.querySelector('#login-form').addEventListener('submit',e=>{e.preventDefault();const nameInput=document.querySelector('#login-name'),idInput=document.querySelector('#login-id');const name=nameInput.value.trim(),id=normalizeStudentId(idInput.value);const nameError=!name?'請填寫展示姓名。':'',idError=!id?'請填寫展示學號。':!/^[A-Z0-9_-]{1,30}$/.test(id)?'學號請使用英文字母、數字、底線或連字號。':'';for(const [field,message,errId] of [[nameInput,nameError,'name-error'],[idInput,idError,'id-error']]){field.setAttribute('aria-invalid',String(!!message));document.getElementById(errId).textContent=message;}if(nameError||idError){(nameError?nameInput:idInput).focus();return;}try{sessionStorage.setItem(SESSION,JSON.stringify({name,id}));user={name,id};const pending=pendingStation();setRoute('dashboard',true);if(pending)showConfirm(pending);}catch{document.querySelector('#login-error').textContent='此瀏覽器未允許儲存登入狀態，請開啟網站儲存功能後再試。';}});
+const TOKEN_KEY = 'nkust_carbon_token_v2';
+const LANG_KEY = 'nkust_carbon_lang_v2';
+const CART_KEY = 'nkust_carbon_cart_v2';
+
+const PROTECTED_ROUTES = new Set([
+  'bus', 'power', 'plate', 'tasks', 'records',
+  'community', 'shop', 'books', 'profile', 'ai'
+]);
+
+const appEl = document.getElementById('app');
+const dialogEl = document.getElementById('app-dialog');
+const toastEl = document.getElementById('toast');
+
+let activeStream = null;
+let activeRaf = 0;
+let activeRecorder = null;
+let platePollTimer = null;
+let toastTimer = null;
+
+const state = {
+  lang: localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'zh',
+  token: localStorage.getItem(TOKEN_KEY) || '',
+  user: null,
+  bootstrap: null,
+  intendedRoute: '',
+  mobileMenuOpen: false,
+  busScannedStation: null,
+  plateSession: null,
+  powerVerifyCode: `PWR-${Math.floor(1000 + Math.random() * 9000)}`,
+  powerVideoPayload: null,
+  energyStatus: null,
+  tasksData: null,
+  recordsData: null,
+  recordsRange: '7d',
+  recordsType: 'all',
+  communityData: null,
+  communityTag: 'all',
+  communityBoard: 'friends',
+  shopData: null,
+  shopTab: 'catalog',
+  cart: JSON.parse(localStorage.getItem(CART_KEY) || '[]'),
+  booksData: null,
+  bookFilter: { q: '', campus: 'all', condition: 'all', dept: 'all' },
+  aiHistory: null
+};
+
+function notify(msg, isError = false) {
+  toastEl.textContent = msg;
+  toastEl.classList.toggle('error', isError);
+  toastEl.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 4200);
 }
-function footer(){return '<footer class="page-footer"><span>'+I('info')+'減碳量為示範估算，非正式碳盤查數據。</span><span>資料保存在此瀏覽器 · 臺北時間</span></footer>';}
-function shell(route,content){const nav=navItems.map(([id,icon,label])=>'<a class="nav-item '+(route===id?'active':'')+'" href="#/'+id+'" '+(route===id?'aria-current="page"':'')+'>'+I(icon)+'<span>'+label+'</span></a>').join('');const title=navItems.find(x=>x[0]===route)[2];const today=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(new Date());document.body.className='is-app';app.innerHTML='<div class="shell"><aside class="sidebar" aria-label="主要導覽"><a class="brand" href="#/dashboard" aria-label="AI 校園儀表板">'+mark()+'<div class="brand-copy">AI 校園<span>CAMPUS CARBON</span></div></a><p class="nav-label">我的減碳校園</p><nav class="side-nav">'+nav+'</nav><div class="sidebar-bottom"><div class="sidebar-note">'+I('leaf')+'<strong>讓小行動，成為日常。</strong><p>校車、餐盤、冷氣節能，<br>每一次選擇都能留下紀錄。</p></div><div class="profile"><div class="avatar" aria-hidden="true">'+esc(user.name.slice(0,1))+'</div><div class="profile-info"><strong>'+esc(user.name)+'</strong><span>'+esc(user.id)+'</span></div><button class="logout" data-logout aria-label="登出校園" title="登出校園">'+I('logout')+'</button></div></div></aside><div class="workspace"><header class="topbar"><div class="breadcrumb">'+I('globe')+'<span>我的校園</span>'+I('chevron')+'<strong>'+title+'</strong></div><div class="topbar-right"><span class="topbar-date">'+today+'</span><span class="pill"><span class="dot"></span>展示模式</span></div><a class="mobile-brand" href="#/dashboard">'+mark()+'<strong>AI 校園</strong></a><div class="mobile-profile"><div class="avatar" aria-label="'+esc(user.name)+'">'+esc(user.name.slice(0,1))+'</div><button class="logout" data-logout aria-label="登出校園">'+I('logout')+'</button></div></header><main id="main" class="page" tabindex="-1">'+(storageError?'<div class="notice error" role="alert">'+I('info')+'<p>'+esc(storageError)+' 暫停新增紀錄，避免覆寫原資料。</p></div>':'')+content+footer()+'</main></div><nav class="mobile-nav" aria-label="手機主要導覽">'+navItems.map(([id,icon,label])=>'<a class="'+(route===id?'active':'')+'" href="#/'+id+'" '+(route===id?'aria-current="page"':'')+'>'+I(icon)+'<span>'+label+'</span></a>').join('')+'</nav></div>';
- document.querySelectorAll('[data-logout]').forEach(b=>b.addEventListener('click',logout));document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',()=>showConfirm(b.dataset.action)));
+
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body && !(options.body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (state.token) {
+    headers.Authorization = `Bearer ${state.token}`;
+  }
+  const res = await fetch(path, {
+    ...options,
+    headers,
+    body: options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && state.token) {
+      state.token = '';
+      state.user = null;
+      localStorage.removeItem(TOKEN_KEY);
+    }
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
 }
-function pageHead(title,description,action=''){return '<div class="page-head"><div><div class="page-kicker">我的校園減碳紀錄</div><h1>'+title+'</h1><p>'+description+'</p></div>'+action+'</div>';}
-function actionIcon(type){return '<div class="action-icon '+type+'">'+I(ACTIONS[type].icon)+'</div>';}
-function recordRows(records){return '<ul class="record-list">'+records.map(r=>'<li class="record-row">'+actionIcon(r.type)+'<div class="record-main"><strong>'+ACTIONS[r.type].name+'</strong><span>'+dateLabel(r.at)+' · '+STATIONS[r.station].name+'</span></div><div class="record-reward"><strong>+'+num(r.points)+' 點</strong><span>減少 '+carbon(r.carbon)+' kg CO₂e</span></div></li>').join('')+'</ul>';}
-function emptyRecords(){return '<div class="empty-state"><div class="empty-symbol">'+I('leaf')+'</div><h3>你的第一筆減碳紀錄，從這裡開始。</h3><p>完成行動後，掃描校園據點 QR Code。</p><a class="text-link" href="#/scan">開始掃碼集點 '+I('arrow')+'</a></div>';}
-function trendChart(records){const days=recentDays(),values=days.map(day=>totals(records.filter(r=>r.day===day)).carbon);const max=Math.max(.5,...values),top=Math.ceil(max*10)/10,plotWidth=500,x=i=>48+i*plotWidth/6,y=v=>158-v/top*120;const line=values.map((v,i)=>(i?'L':'M')+x(i)+','+y(v)).join(' ');return '<div class="trend-wrap"><svg class="trend-chart" viewBox="0 0 570 198" role="img" aria-label="近七日估算減碳量：'+days.map((d,i)=>d+' '+carbon(values[i])+' 公斤').join('，')+'"><defs><linearGradient id="chart-fill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#77a06a" stop-opacity=".18"/><stop offset="1" stop-color="#77a06a" stop-opacity="0"/></linearGradient></defs>'+[0,1,2,3].map(i=>{const value=top*(3-i)/3,yy=y(value);return '<line x1="48" x2="548" y1="'+yy+'" y2="'+yy+'" stroke="#e8ede3" stroke-dasharray="3 5"/><text x="30" y="'+(yy+4)+'" text-anchor="end">'+value.toFixed(2)+'</text>';}).join('')+'<path d="'+line+' L548,158 L48,158 Z" fill="url(#chart-fill)"/><path d="'+line+'" fill="none" stroke="#438159" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'+values.map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3.5" fill="#fff" stroke="#438159" stroke-width="2"/>').join('')+days.map((d,i)=>'<text x="'+x(i)+'" y="187" text-anchor="middle">'+d.slice(5).replace('-','/')+'</text>').join('')+'</svg>'+(!values.some(Boolean)?'<span class="chart-empty">完成行動後，減碳趨勢會顯示在這裡</span>':'')+'</div>';}
-function donutChart(records){const t=totals(records),radius=53,circum=2*Math.PI*radius;let offset=0;const segs=Object.keys(ACTIONS).map(type=>{const count=records.filter(r=>r.type===type).length;const length=t.count?count/t.count*circum:0;const s='<circle cx="68" cy="68" r="53" fill="none" stroke="'+ACTIONS[type].color+'" stroke-width="12" stroke-dasharray="'+length+' '+(circum-length)+'" stroke-dashoffset="'+(-offset)+'"/>';offset+=length;return count?s:'';}).join('');return '<div class="donut-row"><div class="donut-wrap"><svg class="donut" viewBox="0 0 136 136" role="img" aria-label="各類行動次數占比"><circle cx="68" cy="68" r="53" fill="none" stroke="#eef2e9" stroke-width="12"/>'+segs+'</svg><div class="donut-center"><strong>'+num(t.count)+'</strong><span>次行動</span></div></div><div class="breakdown-list">'+Object.entries(ACTIONS).map(([type,a])=>{const n=records.filter(r=>r.type===type).length;return '<div class="breakdown-item"><span class="dot" style="color:'+a.color+'"></span><span>'+a.name+'</span><strong>'+(t.count?Math.round(n/t.count*100):0)+'%</strong></div>';}).join('')+'</div></div>';}
-function dashboard(records){const t=totals(records);return pageHead('碳排儀表板',esc(user.name)+'，把減碳變成校園裡的日常。','<a class="btn btn--primary" href="#/scan">'+I('scan')+'掃碼集點</a>')+'<div class="stats-grid"><article class="stat-card primary"><div class="stat-top"><span>累積綠色點數</span><span class="stat-icon">'+I('coin')+'</span></div><div class="stat-value">'+num(t.points)+'<span class="unit">點</span></div><p class="stat-caption">'+I('spark')+'每一個減碳行動，都值得被記錄</p></article><article class="stat-card"><div class="stat-top"><span>累積減碳量</span><span class="stat-icon">'+I('leaf')+'</span></div><div class="stat-value">'+carbon(t.carbon)+'<span class="unit">kg CO₂e</span></div><p class="stat-caption">'+I('info')+'依行動紀錄計算的示範估算值</p></article><article class="stat-card"><div class="stat-top"><span>已完成減碳行動</span><span class="stat-icon">'+I('checkCircle')+'</span></div><div class="stat-value">'+num(t.count)+'<span class="unit">次</span></div><p class="stat-caption">'+I('calendar')+'今天已完成 '+records.filter(r=>r.day===dayKey()).length+' / 3 種行動</p></article></div><div class="chart-grid"><section class="panel"><div class="panel-head"><div><h2>近七日減碳趨勢</h2><p class="subtitle">每天累積一點，讓改變看得見。</p></div><span class="chart-legend"><span class="dot"></span>kg CO₂e</span></div>'+trendChart(records)+'</section><section class="panel"><div class="panel-head"><div><h2>減碳行動分布</h2><p class="subtitle">依完成次數計算</p></div></div>'+donutChart(records)+'</section></div><div class="section-title"><h2>今天，從一個行動開始</h2><a class="text-link" href="#/scan">查看集點方式 '+I('arrow')+'</a></div><div class="action-grid">'+Object.entries(ACTIONS).map(([type,a])=>'<a class="action-card card" href="#/scan">'+actionIcon(type)+'<div class="action-card-top"><h3>'+a.name+'</h3><span class="point-badge">+'+a.points+' 點</span></div><p>'+a.detail+'</p><div class="action-card-footer">'+(hasClaim(records,type)?'<span class="done-label">'+I('check')+'今日已完成</span>':'<span>每次減少 '+carbon(a.carbon)+' kg CO₂e</span>')+I('arrow')+'</div></a>').join('')+'</div><section class="panel recent-panel"><div class="panel-head"><h2>近期行動</h2><a class="text-link" href="#/records">查看全部 '+I('arrow')+'</a></div>'+(records.length?recordRows(records.slice(0,3)):emptyRecords())+'</section>';}
-function scanPage(records){return pageHead('掃碼集點','完成減碳行動，掃描據點 QR Code 收集點數。')+'<div class="scan-layout"><section class="panel"><div class="panel-head"><h2>掃描校園據點</h2><span class="pill">'+I('scan')+'QR Code</span></div><div class="camera-stage" id="camera-stage"><div class="camera-frame" aria-hidden="true"></div><div class="camera-idle" id="camera-idle">'+I('scan')+'<strong>將 QR Code 對準框內</strong><span>開啟相機後即可開始掃描</span></div><video id="camera-video" muted playsinline hidden aria-label="QR Code 掃描相機"></video><canvas id="camera-canvas" hidden></canvas></div><div class="camera-actions"><button id="start-camera" class="btn btn--primary">'+I('camera')+'開啟相機掃碼</button><button id="stop-camera" class="btn btn--secondary" hidden>'+I('stop')+'停止掃描</button></div><p class="camera-help" id="camera-help" role="status">只讀取 QR Code，不拍照、不儲存影像。</p><form id="manual-form" class="manual-block" novalidate><h3>也可以手動輸入據點代碼</h3><div class="manual-row"><div class="field"><label class="small muted" for="station-code">據點代碼</label><input id="station-code" name="station" placeholder="例如 BUS01" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="station-error"><p class="field-error" id="station-error"></p></div><button type="submit" class="btn btn--secondary">確認據點</button></div></form></section><div><section class="panel"><div class="panel-head"><h2>每個行動，都有自己的點數</h2></div><div class="rules-list">'+Object.entries(ACTIONS).map(([type,a])=>'<div class="rule-item">'+actionIcon(type)+'<div class="rule-copy"><strong>'+a.name+'</strong><span>'+carbon(a.carbon)+' kg CO₂e / 次</span></div><span class="point-badge">+'+a.points+' 點</span></div>').join('')+'</div><div class="notice rules-note">'+I('info')+'<p>同一學號、同一行動每天限領一次。減碳量為示範估算，請完成行動後再登錄。</p></div></section><section class="panel today-status"><div class="panel-head"><h2>今日行動狀態</h2><span class="tag">臺北時間</span></div>'+Object.entries(ACTIONS).map(([type,a])=>'<div class="today-row"><strong>'+a.name+'</strong>'+(hasClaim(records,type)?'<span class="done-label">今日已領取</span>':'<span>尚未登錄</span>')+'</div>').join('')+'</section></div></div><details class="panel qr-panel"><summary>展示用測試 QR Code '+I('down')+'</summary><p class="qr-test-note">可用另一台裝置顯示 QR Code，或輸入下方代碼測試。測試碼也適用每日領取限制。</p><div class="test-codes">'+Object.entries(STATIONS).map(([id,s])=>'<article class="qr-card"><h3>'+ACTIONS[s.type].name+'</h3><div class="qr-code" data-qr="'+id+'"></div><code>'+id+'</code></article>').join('')+'</div></details>';}
-function recordPage(records){const t=totals(records);return pageHead('行動紀錄','每一筆紀錄，都是你的校園減碳足跡。')+'<section class="panel records-panel"><div class="panel-head"><h2>我的減碳紀錄</h2><label><span class="small muted">篩選行動 </span><select id="record-filter" class="select-filter" aria-label="篩選行動類型"><option value="all">全部行動</option>'+Object.entries(ACTIONS).map(([type,a])=>'<option value="'+type+'">'+a.name+'</option>').join('')+'</select></label></div><div class="records-summary" id="records-summary"><span>共 <strong>'+num(t.count)+' 筆</strong></span><span>累積 <strong>'+num(t.points)+' 點</strong></span><span>估算減碳 <strong>'+carbon(t.carbon)+' kg CO₂e</strong></span></div><div id="records-content">'+(records.length?recordRows(records):emptyRecords())+'</div></section>';}
-function bindScan(){document.querySelector('#manual-form').addEventListener('submit',e=>{e.preventDefault();const input=document.querySelector('#station-code'),id=parseStation(input.value,location.origin);const err=document.querySelector('#station-error');if(!id){err.textContent='找不到此據點，請確認代碼後再試。';input.setAttribute('aria-invalid','true');input.focus();return;}err.textContent='';input.setAttribute('aria-invalid','false');showConfirm(id);});document.querySelector('#start-camera').addEventListener('click',startCamera);document.querySelector('#stop-camera').addEventListener('click',()=>{stopCamera();updateCameraUi('相機已停止，可重新開啟或手動輸入代碼。');});document.querySelectorAll('[data-qr]').forEach(el=>{if(!window.qrcode){el.textContent='請使用據點代碼';return;}const q=window.qrcode(0,'M');q.addData(location.origin+location.pathname+'#/check-in?station='+el.dataset.qr+'&v=1');q.make();el.innerHTML=q.createSvgTag({cellSize:4,margin:16,scalable:true});const svg=el.querySelector('svg');svg.setAttribute('role','img');svg.setAttribute('aria-label',ACTIONS[STATIONS[el.dataset.qr].type].name+'測試 QR Code');});}
-function updateCameraUi(message){const video=document.querySelector('#camera-video'),stage=document.querySelector('#camera-stage'),idle=document.querySelector('#camera-idle'),start=document.querySelector('#start-camera'),stop=document.querySelector('#stop-camera');if(!video)return;const running=!!cameraStream;video.hidden=!running;idle.hidden=running;stage.classList.toggle('running',running);start.hidden=running;start.disabled=false;stop.hidden=!running;if(message)document.querySelector('#camera-help').textContent=message;}
-function stopCamera(){cameraVersion++;cancelAnimationFrame(raf);if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;const v=document.querySelector('#camera-video');if(v){v.pause();v.srcObject=null;}}
-async function startCamera(){if(!readUser()){setRoute('login',true);return;}const button=document.querySelector('#start-camera');button.disabled=true;const version=++cameraVersion;document.querySelector('#camera-help').textContent='正在開啟相機，請允許相機權限。';if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){updateCameraUi('此環境無法使用相機，請以 HTTPS 開啟網站，或改用下方據點代碼。');return;}if(!window.jsQR){updateCameraUi('掃碼元件尚未就緒，請重新整理或改用下方據點代碼。');return;}try{const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});if(version!==cameraVersion||routeInfo().route!=='scan'||!readUser()){stream.getTracks().forEach(t=>t.stop());return;}cameraStream=stream;const video=document.querySelector('#camera-video');video.srcObject=stream;video.hidden=false;await video.play();if(version!==cameraVersion)return;lastFrame=0;updateCameraUi('請將校園據點 QR Code 對準框內。');raf=requestAnimationFrame(time=>scanFrame(time,version));}catch(e){if(version!==cameraVersion)return;stopCamera();const message=e.name==='NotAllowedError'?'相機權限未開啟，可在瀏覽器設定允許相機，或直接輸入下方據點代碼。':e.name==='NotFoundError'?'找不到可用相機，請使用下方據點代碼。':'相機暫時無法開啟，請關閉其他使用相機的程式，或改用據點代碼。';updateCameraUi(message);}}
-function scanFrame(time,version){if(version!==cameraVersion||!cameraStream)return;const video=document.querySelector('#camera-video'),canvas=document.querySelector('#camera-canvas');if(!video||!canvas)return;if(time-lastFrame>130&&video.readyState>=2&&video.videoWidth){lastFrame=time;const width=Math.min(640,video.videoWidth);canvas.width=width;canvas.height=Math.round(width*video.videoHeight/video.videoWidth);const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(video,0,0,canvas.width,canvas.height);const data=ctx.getImageData(0,0,canvas.width,canvas.height);const result=window.jsQR(data.data,data.width,data.height,{inversionAttempts:'attemptBoth'});if(result){const station=parseStation(result.data,location.origin);if(station){stopCamera();updateCameraUi('已辨識據點，請確認行動。');showConfirm(station);return;}document.querySelector('#camera-help').textContent='這不是本站的校園據點碼，請換一個 QR Code。';}}raf=requestAnimationFrame(t=>scanFrame(t,version));}
-function showConfirm(station){user=readUser();if(!user){try{sessionStorage.setItem(PENDING,station);}catch{}setRoute('login',true);return;}const source=STATIONS[station];if(!source){notify('找不到此據點。',true);return;}const records=loadRecords();if(storageError){notify(storageError,true);return;}const a=ACTIONS[source.type];if(hasClaim(records,source.type)){notify('今天已領取「'+a.name+'」點數，明天再來記錄。');return;}stopCamera();updateCameraUi('已停止相機，請確認行動。');dialog.innerHTML='<form id="claim-form" class="dialog-body"><button type="button" class="dialog-close" id="dialog-close" aria-label="關閉確認視窗" autofocus>'+I('close')+'</button>'+actionIcon(source.type)+'<h2 id="dialog-title">確認'+a.name+'行動</h2><p class="dialog-subtitle">'+source.name+' · '+station+'</p><div class="reward-summary"><div><span>本次獲得點數</span><strong>+'+a.points+' <small>點</small></strong></div><div><span>示範估算減碳量</span><strong>'+carbon(a.carbon)+' <small>kg CO₂e</small></strong></div></div><label class="confirm-check"><input id="claim-check" type="checkbox" required><span>我確認'+a.condition+'。</span></label><p class="dialog-error" id="claim-error" role="alert"></p><button class="btn btn--primary full" id="claim-submit" type="submit" disabled>確認登錄並領取點數 '+I('arrow')+'</button><p class="dialog-note">同一行動每日限領一次 · 減碳量為示範估算</p></form>';dialog.showModal();document.querySelector('#dialog-close').addEventListener('click',()=>dialog.close());document.querySelector('#claim-check').addEventListener('change',e=>document.querySelector('#claim-submit').disabled=!e.target.checked);let saving=false;document.querySelector('#claim-form').addEventListener('submit',async e=>{e.preventDefault();if(saving||!document.querySelector('#claim-check').checked)return;saving=true;const submit=document.querySelector('#claim-submit');submit.disabled=true;submit.textContent='正在儲存紀錄…';const expectedId=user.id;try{const save=()=>{const current=readUser();if(!current||current.id!==expectedId)throw Error('登入狀態已變更，請重新登入。');const key=PREFIX+encodeURIComponent(expectedId),raw=localStorage.getItem(key),all=raw===null?[]:validateRecords(JSON.parse(raw)),record=makeRecord(all,expectedId,station);localStorage.setItem(key,JSON.stringify([...all,record]));};if(navigator.locks)await navigator.locks.request('campus-claim:'+expectedId,save);else save();dialog.close();render();notify('已完成'+a.name+'，獲得 '+a.points+' 點！');}catch(error){saving=false;document.querySelector('#claim-error').textContent=error.name==='QuotaExceededError'?'瀏覽器儲存空間不足，尚未發放點數。':error.message||'紀錄未能儲存，請稍後再試。';submit.disabled=false;submit.textContent='重新確認登錄';}});}
-function logout(){stopCamera();dialog.close();try{sessionStorage.removeItem(SESSION);sessionStorage.removeItem(PENDING);}catch{}user=null;setRoute('login',true);}
-function renderPage(){clearTimeout(midnightTimer);stopCamera();dialog.close();user=readUser();const info=routeInfo();if(info.route==='check-in'){const valid=rememberStation(info.params);if(!user){history.replaceState(null,'','#/login');loginPage();if(!valid)notify('據點連結無效，請登入後重新掃碼。',true);return;}const station=pendingStation();history.replaceState(null,'','#/scan');const records=loadRecords();shell('scan',scanPage(records));bindScan();if(station)showConfirm(station);else notify('據點連結無效，請重新掃碼。',true);scheduleRefresh();return;}if(!user){if(info.route!=='login')history.replaceState(null,'','#/login');loginPage();return;}const route=['dashboard','scan','records'].includes(info.route)?info.route:'dashboard';if(route!==info.route)history.replaceState(null,'','#/'+route);const records=loadRecords();shell(route,route==='dashboard'?dashboard(records):route==='scan'?scanPage(records):recordPage(records));if(route==='scan')bindScan();if(route==='records')document.querySelector('#record-filter').addEventListener('change',e=>{const filtered=e.target.value==='all'?records:records.filter(r=>r.type===e.target.value);document.querySelector('#records-content').innerHTML=filtered.length?recordRows(filtered):'<div class="empty-state"><div class="empty-symbol">'+I('history')+'</div><h3>尚無這類行動紀錄</h3><p>完成行動後，可至掃碼集點頁登錄。</p></div>';const t=totals(filtered);document.querySelector('#records-summary').innerHTML='<span>共 <strong>'+t.count+' 筆</strong></span><span>累積 <strong>'+t.points+' 點</strong></span><span>估算減碳 <strong>'+carbon(t.carbon)+' kg CO₂e</strong></span>';});scheduleRefresh();}
-function render(){renderPage();renderedUrl=location.href;}
-function scheduleRefresh(){const now=new Date(),next=new Date(now);next.setTime(now.getTime()+86400000);const key=dayKey(now);let delay=60000;const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).formatToParts(now),n=t=>Number(parts.find(p=>p.type===t).value);delay=((24-n('hour'))*3600-n('minute')*60-n('second'))*1000+100;midnightTimer=setTimeout(()=>{if(readUser()&&!dialog.open&&!cameraStream)render();else scheduleRefresh();},delay);}
-dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
-window.addEventListener('hashchange',()=>{if(location.href===renderedUrl)return;render();window.scrollTo(0,0);});window.addEventListener('pageshow',e=>{if(e.persisted)render();});window.addEventListener('pagehide',stopCamera);document.addEventListener('visibilitychange',()=>{if(document.hidden){stopCamera();updateCameraUi('相機已暫停，可重新開啟。');}else if(user&&!readUser())render();});window.addEventListener('storage',e=>{if(user&&e.key===recordsKey()&&!dialog.open&&!cameraStream)render();});render();
+
+function cleanupMedia() {
+  cancelAnimationFrame(activeRaf);
+  activeRaf = 0;
+  clearInterval(platePollTimer);
+  platePollTimer = null;
+  if (activeRecorder && activeRecorder.state === 'recording') {
+    try { activeRecorder.stop(); } catch {}
+  }
+  activeRecorder = null;
+  if (activeStream) {
+    activeStream.getTracks().forEach((tr) => tr.stop());
+    activeStream = null;
+  }
+}
+
+function getRoute() {
+  const raw = location.hash.replace(/^#\/?/, '').split('?')[0].trim().toLowerCase();
+  return raw || 'home';
+}
+
+function go(route) {
+  state.mobileMenuOpen = false;
+  if (getRoute() === route) {
+    render();
+  } else {
+    location.hash = `#/${route === 'home' ? '' : route}`;
+  }
+}
+
+function scrollToSection(selector) {
+  const run = () => {
+    const el = document.querySelector(selector);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  if (getRoute() !== 'home') {
+    state.pendingScroll = selector;
+    go('home');
+  } else {
+    run();
+  }
+}
+
+function renderNavbar(route) {
+  const { lang, user } = state;
+  const isEn = lang === 'en';
+  const energyActive = ['bus', 'power', 'plate'].includes(route);
+  const taskActive = ['tasks', 'records'].includes(route);
+
+  return `
+    <header class="site-header ${route === 'home' ? 'is-home' : 'is-solid'}">
+      <div class="nav-inner">
+        <a href="#/" class="nav-brand">
+          <div class="brand-mark-dots"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="brand-text">
+            <strong>${t(lang, 'brandTitle')}</strong>
+            <small>${t(lang, 'brandSub')}</small>
+          </div>
+        </a>
+
+        <nav class="nav-links" aria-label="Main navigation">
+          <button type="button" class="nav-link" data-scroll-target="#home-news">${t(lang, 'navNews')}</button>
+
+          <div class="nav-dropdown ${energyActive ? 'active' : ''}">
+            <button type="button" class="nav-link dropdown-trigger">${t(lang, 'navEnergy')} ▾</button>
+            <div class="dropdown-menu">
+              <a href="#/bus">${t(lang, 'navBus')}</a>
+              <a href="#/power">${t(lang, 'navPower')}</a>
+              <a href="#/plate">${t(lang, 'navPlate')}</a>
+            </div>
+          </div>
+
+          <div class="nav-dropdown ${taskActive ? 'active' : ''}">
+            <button type="button" class="nav-link dropdown-trigger">${t(lang, 'navTasksGroup')} ▾</button>
+            <div class="dropdown-menu">
+              <a href="#/tasks">${t(lang, 'navTasks')}</a>
+              <a href="#/records">${t(lang, 'navRecords')}</a>
+            </div>
+          </div>
+
+          <a href="#/community" class="nav-link ${route === 'community' ? 'active' : ''}">${t(lang, 'navCommunity')}</a>
+          <a href="#/shop" class="nav-link ${route === 'shop' ? 'active' : ''}">${t(lang, 'navShop')}</a>
+          <a href="#/books" class="nav-link ${route === 'books' ? 'active' : ''}">${t(lang, 'navBooks')}</a>
+          <button type="button" class="nav-link" data-scroll-target="#home-support">${t(lang, 'navSupport')}</button>
+          <button type="button" class="nav-link" data-scroll-target="#home-about">${t(lang, 'navAbout')}</button>
+        </nav>
+
+        <div class="nav-right">
+          <button type="button" class="lang-btn" id="btn-lang-toggle" title="Switch Language">${t(lang, 'langSwitch')}</button>
+          <a href="#/ai" class="nav-ai-pill ${route === 'ai' ? 'active' : ''}">${t(lang, 'navAi')}</a>
+          ${user ? `
+            <a href="#/profile" class="nav-avatar-btn" title="${isEn ? 'My Profile' : '個人資料'}">
+              ${renderAvatarSvg(user.avatar, 34)}
+              <span>${user.nickname}</span>
+            </a>
+          ` : `
+            <a href="#/login" class="nav-login-btn">${t(lang, 'loginBtn')}</a>
+          `}
+          <button type="button" class="hamburger-btn" id="btn-mobile-menu" aria-label="Menu">☰</button>
+        </div>
+      </div>
+
+      <div class="mobile-drawer ${state.mobileMenuOpen ? 'open' : ''}" id="mobile-drawer">
+        <button type="button" data-scroll-target="#home-news">${t(lang, 'navNews')}</button>
+        <div class="drawer-group">
+          <span>${t(lang, 'navEnergy')}</span>
+          <a href="#/bus">${t(lang, 'navBus')}</a>
+          <a href="#/power">${t(lang, 'navPower')}</a>
+          <a href="#/plate">${t(lang, 'navPlate')}</a>
+        </div>
+        <div class="drawer-group">
+          <span>${t(lang, 'navTasksGroup')}</span>
+          <a href="#/tasks">${t(lang, 'navTasks')}</a>
+          <a href="#/records">${t(lang, 'navRecords')}</a>
+        </div>
+        <a href="#/community">${t(lang, 'navCommunity')}</a>
+        <a href="#/shop">${t(lang, 'navShop')}</a>
+        <a href="#/books">${t(lang, 'navBooks')}</a>
+        <button type="button" data-scroll-target="#home-support">${t(lang, 'navSupport')}</button>
+        <button type="button" data-scroll-target="#home-about">${t(lang, 'navAbout')}</button>
+        <a href="#/ai">${t(lang, 'navAi')}</a>
+      </div>
+    </header>
+  `;
+}
+
+async function loadDataForRoute(route) {
+  if (!state.bootstrap) {
+    state.bootstrap = await api('/api/bootstrap');
+    state.user = state.bootstrap.user;
+  }
+  if (!state.user) return;
+  if (['bus', 'power', 'plate'].includes(route)) {
+    state.energyStatus = await api('/api/energy/status');
+  } else if (route === 'tasks') {
+    state.tasksData = await api('/api/tasks');
+  } else if (route === 'records') {
+    state.recordsData = await api(`/api/records?range=${state.recordsRange}&type=${state.recordsType}`);
+  } else if (route === 'community') {
+    state.communityData = await api('/api/community');
+  } else if (route === 'shop') {
+    state.shopData = await api('/api/shop');
+  } else if (route === 'books') {
+    const res = await api('/api/books');
+    state.booksData = res.books;
+  } else if (route === 'ai') {
+    const res = await api('/api/ai/history');
+    state.aiHistory = res.messages;
+  }
+}
+
+function readFileAsDataUrl(file, maxSizeMb = 2) {
+  return new Promise((resolve, reject) => {
+    if (!file) return resolve('');
+    if (file.size > maxSizeMb * 1024 * 1024) {
+      return reject(new Error(`圖片檔案過大，請選擇小於 ${maxSizeMb}MB 的圖片。`));
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('讀取圖片失敗'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function bindCommonEvents() {
+  document.getElementById('btn-lang-toggle')?.addEventListener('click', () => {
+    state.lang = state.lang === 'zh' ? 'en' : 'zh';
+    localStorage.setItem(LANG_KEY, state.lang);
+    render();
+  });
+
+  document.getElementById('btn-mobile-menu')?.addEventListener('click', () => {
+    state.mobileMenuOpen = !state.mobileMenuOpen;
+    document.getElementById('mobile-drawer')?.classList.toggle('open', state.mobileMenuOpen);
+  });
+
+  document.querySelectorAll('[data-scroll-target]').forEach((el) => {
+    el.addEventListener('click', () => {
+      state.mobileMenuOpen = false;
+      scrollToSection(el.dataset.scrollTarget);
+    });
+  });
+
+  document.getElementById('btn-gotop')?.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+}
+
+function bindHomeEvents() {
+  const track = document.getElementById('news-track');
+  document.querySelectorAll('[data-news-dir]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      track?.scrollBy({ left: Number(btn.dataset.newsDir) * 340, behavior: 'smooth' });
+    });
+  });
+
+  document.querySelectorAll('[data-open-news]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = state.bootstrap?.news?.[Number(btn.dataset.openNews)];
+      if (!item) return;
+      const isEn = state.lang === 'en';
+      dialogEl.innerHTML = `
+        <div class="activity-popup">
+          <button type="button" class="popup-close" id="news-modal-close">×</button>
+          <img src="${item.image}" alt="">
+          <div class="popup-body">
+            <span class="news-tag">${isEn ? item.tagEn : item.tagZh} · ${item.date}</span>
+            <h2>${isEn ? item.titleEn : item.titleZh}</h2>
+            <p>${isEn ? item.summaryEn : item.summaryZh}</p>
+          </div>
+        </div>
+      `;
+      dialogEl.showModal();
+      document.getElementById('news-modal-close').onclick = () => dialogEl.close();
+    });
+  });
+
+  const busSlider = document.getElementById('calc-bus');
+  const pwrSlider = document.getElementById('calc-pwr');
+  const pltSlider = document.getElementById('calc-plt');
+  const updateCalc = () => {
+    if (!busSlider || !pwrSlider || !pltSlider) return;
+    const b = Number(busSlider.value);
+    const p = Number(pwrSlider.value);
+    const l = Number(pltSlider.value);
+    document.getElementById('calc-bus-val').textContent = b;
+    document.getElementById('calc-pwr-val').textContent = p;
+    document.getElementById('calc-plt-val').textContent = l;
+    const weekKg = b * 0.064 + p * 2.5 * 0.467 + l * 0.48;
+    document.getElementById('calc-week-out').textContent = `${weekKg.toFixed(2)} kg CO₂e`;
+    document.getElementById('calc-term-out').textContent = `${(weekKg * 18).toFixed(1)} kg CO₂e`;
+  };
+  [busSlider, pwrSlider, pltSlider].forEach((el) => el?.addEventListener('input', updateCalc));
+  updateCalc();
+
+  document.getElementById('support-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const res = await api('/api/support', {
+        method: 'POST',
+        body: {
+          name: fd.get('name'),
+          email: fd.get('email'),
+          category: fd.get('category'),
+          message: fd.get('message')
+        }
+      });
+      e.target.reset();
+      notify(`已送出客服諮詢（單號 ${res.ticketId}）。`);
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+}
+
+function bindLoginEvents() {
+  const tabs = document.querySelectorAll('[data-auth-tab]');
+  const fLogin = document.getElementById('form-login');
+  const fReg = document.getElementById('form-register');
+  const fForgot = document.getElementById('form-forgot-wrap');
+
+  tabs.forEach((tb) => {
+    tb.addEventListener('click', () => {
+      tabs.forEach((x) => x.classList.remove('active'));
+      tb.classList.add('active');
+      const mode = tb.dataset.authTab;
+      fLogin.hidden = mode !== 'login';
+      fReg.hidden = mode !== 'register';
+      fForgot.hidden = mode !== 'forgot';
+    });
+  });
+
+  document.querySelectorAll('#reg-avatars input').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      document.querySelectorAll('#reg-avatars .avatar-opt').forEach((l) => l.classList.remove('selected'));
+      inp.closest('.avatar-opt')?.classList.add('selected');
+    });
+  });
+
+  const finishAuth = (res) => {
+    state.token = res.token;
+    state.user = res.user;
+    localStorage.setItem(TOKEN_KEY, res.token);
+    const dest = state.intendedRoute && state.intendedRoute !== 'login' ? state.intendedRoute : 'home';
+    state.intendedRoute = '';
+    notify(`歡迎，${res.user.nickname}`);
+    go(dest);
+  };
+
+  fLogin?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('login-err');
+    errEl.textContent = '';
+    const fd = new FormData(e.target);
+    try {
+      const res = await api('/api/auth/login', {
+        method: 'POST',
+        body: { account: fd.get('account'), password: fd.get('password') }
+      });
+      finishAuth(res);
+    } catch (err) {
+      errEl.textContent = err.message;
+    }
+  });
+
+  fReg?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('reg-err');
+    errEl.textContent = '';
+    const fd = new FormData(e.target);
+    try {
+      const res = await api('/api/auth/register', {
+        method: 'POST',
+        body: {
+          account: fd.get('account'),
+          nickname: fd.get('nickname'),
+          password: fd.get('password'),
+          campus: fd.get('campus'),
+          department: fd.get('department'),
+          avatar: fd.get('avatar'),
+          securityQuestion: fd.get('securityQuestion'),
+          securityAnswer: fd.get('securityAnswer')
+        }
+      });
+      finishAuth(res);
+    } catch (err) {
+      errEl.textContent = err.message;
+    }
+  });
+
+  let forgotAccount = '';
+  let cooldownTimer = null;
+  document.getElementById('form-forgot-req')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('fp-req-err');
+    const sendBtn = document.getElementById('fp-send-btn');
+    errEl.textContent = '';
+    forgotAccount = document.getElementById('fp-acct').value.trim();
+    try {
+      const res = await api('/api/auth/forgot/request', { method: 'POST', body: { account: forgotAccount } });
+      const infoLines = [
+        `<strong>目標信箱：</strong>${res.email}`,
+        `<strong>安全提問：</strong>${res.securityQuestion}`
+      ];
+      if (res.mailSent) {
+        infoLines.push('驗證碼已寄送至您的高科信箱，請於 10 分鐘內輸入。');
+      } else if (res.verificationCode) {
+        infoLines.push(`<strong>您的重設驗證碼：</strong><code>${res.verificationCode}</code>`);
+      }
+      document.getElementById('fp-question-box').innerHTML = infoLines.join('<br>');
+      document.getElementById('form-forgot-reset').hidden = false;
+
+      let remain = 60;
+      sendBtn.disabled = true;
+      sendBtn.textContent = `重新取得驗證碼 (${remain}s)`;
+      clearInterval(cooldownTimer);
+      cooldownTimer = setInterval(() => {
+        remain--;
+        if (remain <= 0) {
+          clearInterval(cooldownTimer);
+          sendBtn.disabled = false;
+          sendBtn.textContent = '重新取得驗證碼';
+        } else {
+          sendBtn.textContent = `重新取得驗證碼 (${remain}s)`;
+        }
+      }, 1000);
+    } catch (err) {
+      errEl.textContent = err.message;
+    }
+  });
+
+  document.getElementById('form-forgot-reset')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('fp-reset-err');
+    errEl.textContent = '';
+    const resetCode = document.getElementById('fp-code').value.trim();
+    const securityAnswer = document.getElementById('fp-answer').value.trim();
+    const newPassword = document.getElementById('fp-newpw').value;
+    const confirmPassword = document.getElementById('fp-confirmpw').value;
+    if (newPassword !== confirmPassword) {
+      errEl.textContent = '兩次輸入的新密碼不一致。';
+      return;
+    }
+    if (!resetCode && !securityAnswer) {
+      errEl.textContent = '請輸入 6 位數驗證碼或安全問題答案。';
+      return;
+    }
+    try {
+      await api('/api/auth/forgot/reset', {
+        method: 'POST',
+        body: { account: forgotAccount, resetCode, securityAnswer, newPassword }
+      });
+      clearInterval(cooldownTimer);
+      notify('密碼重設成功，請使用新密碼登入。');
+      document.querySelector('[data-auth-tab="login"]')?.click();
+    } catch (err) {
+      errEl.textContent = err.message;
+    }
+  });
+}
+
+function bindBusEvents() {
+  document.querySelectorAll('[data-bus-qr]').forEach((el) => {
+    if (!window.qrcode) return;
+    const qr = window.qrcode(0, 'M');
+    qr.addData(el.dataset.busQr);
+    qr.make();
+    el.innerHTML = qr.createSvgTag({ cellSize: 3, margin: 8, scalable: true });
+  });
+
+  const selectStationCode = (raw) => {
+    const code = String(raw || '').trim().toUpperCase();
+    const stations = state.bootstrap?.busStations || {};
+    const matched = Object.values(stations).find((s) => s.code === code);
+    if (!matched) {
+      notify('找不到此校車代碼。', true);
+      return;
+    }
+    state.busScannedStation = matched;
+    cleanupMedia();
+    render();
+  };
+
+  document.querySelectorAll('[data-pick-bus]').forEach((btn) => {
+    btn.addEventListener('click', () => selectStationCode(btn.dataset.pickBus));
+  });
+
+  document.getElementById('bus-code-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    selectStationCode(document.getElementById('bus-station-input').value);
+  });
+
+  document.getElementById('bus-start-cam')?.addEventListener('click', async () => {
+    const msgEl = document.getElementById('bus-cam-msg');
+    if (!navigator.mediaDevices?.getUserMedia || !window.jsQR) {
+      msgEl.textContent = '此裝置不支援相機掃碼，請改用下方據點代碼。';
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      activeStream = stream;
+      const v = document.getElementById('bus-video');
+      const c = document.getElementById('bus-canvas');
+      v.srcObject = stream;
+      v.hidden = false;
+      document.getElementById('bus-camera-idle').hidden = true;
+      document.getElementById('bus-start-cam').hidden = true;
+      document.getElementById('bus-stop-cam').hidden = false;
+      await v.play();
+      const scanLoop = () => {
+        if (!activeStream) return;
+        if (v.readyState >= 2 && v.videoWidth) {
+          c.width = v.videoWidth;
+          c.height = v.videoHeight;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(v, 0, 0);
+          const img = ctx.getImageData(0, 0, c.width, c.height);
+          const hit = window.jsQR(img.data, img.width, img.height);
+          if (hit?.data) {
+            selectStationCode(hit.data);
+            return;
+          }
+        }
+        activeRaf = requestAnimationFrame(scanLoop);
+      };
+      activeRaf = requestAnimationFrame(scanLoop);
+    } catch {
+      msgEl.textContent = '無法存取相機權限，請改用手動輸入代碼。';
+    }
+  });
+
+  document.getElementById('bus-stop-cam')?.addEventListener('click', () => {
+    cleanupMedia();
+    render();
+  });
+
+  document.getElementById('bus-submit-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const res = await api('/api/energy/bus', {
+        method: 'POST',
+        body: {
+          stationCode: state.busScannedStation.code,
+          destinationId: fd.get('destinationId'),
+          customKm: fd.get('customKm') ? Number(fd.get('customKm')) : undefined
+        }
+      });
+      state.user = res.user;
+      state.busScannedStation = null;
+      notify(`已完成校車搭乘，獲得 +${res.action.pointsEarned} 點。`);
+      render();
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+}
+
+function bindPowerEvents() {
+  state.powerVideoPayload = null;
+  const openBtn = document.getElementById('power-open-cam');
+  const recBtn = document.getElementById('power-rec-btn');
+  const statusEl = document.getElementById('power-cam-status');
+  const liveVideo = document.getElementById('power-live-video');
+  const prevVideo = document.getElementById('power-preview-video');
+  const timerEl = document.getElementById('power-timer');
+
+  openBtn?.addEventListener('click', async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      statusEl.textContent = '此裝置不支援即時相機錄影。';
+      return;
+    }
+    try {
+      cleanupMedia();
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      activeStream = stream;
+      liveVideo.srcObject = stream;
+      liveVideo.hidden = false;
+      prevVideo.hidden = true;
+      document.getElementById('power-idle').hidden = true;
+      await liveVideo.play();
+      recBtn.disabled = false;
+      statusEl.textContent = '相機已開啟，請錄製 3 秒關燈關電扇畫面。';
+    } catch {
+      statusEl.textContent = '無法存取相機權限或找不到鏡頭。';
+    }
+  });
+
+  recBtn?.addEventListener('click', () => {
+    if (!activeStream) return;
+    const chunks = [];
+    const recorder = new MediaRecorder(activeStream);
+    activeRecorder = recorder;
+    recBtn.disabled = true;
+    timerEl.hidden = false;
+    let sec = 3;
+    timerEl.textContent = `REC ${sec}s`;
+    const iv = setInterval(() => {
+      sec--;
+      if (sec > 0) timerEl.textContent = `REC ${sec}s`;
+    }, 1000);
+
+    const snapCanvas = document.createElement('canvas');
+    snapCanvas.width = Math.min(480, liveVideo.videoWidth || 480);
+    snapCanvas.height = Math.min(360, liveVideo.videoHeight || 360);
+    snapCanvas.getContext('2d')?.drawImage(liveVideo, 0, 0, snapCanvas.width, snapCanvas.height);
+    const snapshotBase64 = snapCanvas.toDataURL('image/jpeg', 0.72);
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data.size > 0) chunks.push(ev.data);
+    };
+    recorder.onstop = () => {
+      clearInterval(iv);
+      timerEl.hidden = true;
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.powerVideoPayload = {
+          videoBase64: String(reader.result || ''),
+          snapshotBase64,
+          durationSec: 3.1
+        };
+        prevVideo.src = URL.createObjectURL(blob);
+        liveVideo.hidden = true;
+        prevVideo.hidden = false;
+        cleanupMedia();
+        statusEl.textContent = '錄影完成，請填寫教室資訊後送出。';
+      };
+      reader.readAsDataURL(blob);
+    };
+
+    recorder.start();
+    setTimeout(() => {
+      if (recorder.state === 'recording') recorder.stop();
+    }, 3100);
+  });
+
+  document.getElementById('power-submit-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const campus = document.getElementById('power-campus').value;
+    const roomCode = document.getElementById('power-room').value.trim();
+    try {
+      const res = await api('/api/energy/power', {
+        method: 'POST',
+        body: {
+          campus,
+          roomCode,
+          verificationCode: state.powerVerifyCode,
+          durationSec: state.powerVideoPayload?.durationSec || 0,
+          videoBase64: state.powerVideoPayload?.videoBase64 || '',
+          snapshotBase64: state.powerVideoPayload?.snapshotBase64 || ''
+        }
+      });
+      state.user = res.user;
+      document.getElementById('power-ai-result').innerHTML = `
+        <div class="notice success mt-12">
+          <strong>${res.ai.reason}</strong><br>
+          <small>${res.ai.acTip}</small><br>
+          <strong>獲得 +${res.action.pointsEarned} 點｜省碳 ${res.action.carbonSaved} kg CO₂e</strong>
+        </div>
+      `;
+      notify(`室內省電認證成功，獲得 +${res.action.pointsEarned} 點。`);
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+}
+
+function bindPlateEvents() {
+  document.querySelectorAll('[data-plate-qr]').forEach((el) => {
+    if (!window.qrcode) return;
+    const qr = window.qrcode(0, 'M');
+    qr.addData(el.dataset.plateQr);
+    qr.make();
+    el.innerHTML = qr.createSvgTag({ cellSize: 3, margin: 8, scalable: true });
+  });
+
+  const startPlateSession = async (rawPayload) => {
+    try {
+      cleanupMedia();
+      const res = await api('/api/energy/plate/session', {
+        method: 'POST',
+        body: { qrPayload: rawPayload }
+      });
+      state.plateSession = res.session;
+      render();
+    } catch (err) {
+      notify(err.message, true);
+    }
+  };
+
+  if (state.plateSession && state.plateSession.status === 'waiting') {
+    const sid = state.plateSession.id;
+    clearInterval(platePollTimer);
+    platePollTimer = setInterval(async () => {
+      try {
+        const res = await api(`/api/energy/plate/session/${encodeURIComponent(sid)}`);
+        if (res.session && res.session.status !== 'waiting') {
+          clearInterval(platePollTimer);
+          platePollTimer = null;
+          state.plateSession = res.session;
+          if (res.user) state.user = res.user;
+          if (res.session.status === 'success') {
+            notify(`餐盤 AI 判斷成功，獲得 +${res.session.pointsEarned} 點。`);
+          } else {
+            notify(res.session.message || '餐盤 AI 判斷不成功。', true);
+          }
+          render();
+        }
+      } catch {
+        clearInterval(platePollTimer);
+      }
+    }, 1500);
+  }
+
+  document.querySelectorAll('[data-pick-plate]').forEach((btn) => {
+    btn.addEventListener('click', () => startPlateSession(btn.dataset.pickPlate));
+  });
+
+  document.getElementById('plate-code-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    startPlateSession(document.getElementById('plate-machine-input').value);
+  });
+
+  document.getElementById('plate-start-qr')?.addEventListener('click', async () => {
+    const msgEl = document.getElementById('plate-qr-msg');
+    if (!navigator.mediaDevices?.getUserMedia || !window.jsQR) {
+      msgEl.textContent = '此裝置不支援相機掃碼，請直接輸入機器專屬代碼。';
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      activeStream = stream;
+      const v = document.getElementById('plate-qr-video');
+      const c = document.getElementById('plate-qr-canvas');
+      v.srcObject = stream;
+      v.hidden = false;
+      document.getElementById('plate-qr-idle').hidden = true;
+      document.getElementById('plate-start-qr').hidden = true;
+      document.getElementById('plate-stop-qr').hidden = false;
+      await v.play();
+      const scanLoop = () => {
+        if (!activeStream) return;
+        if (v.readyState >= 2 && v.videoWidth) {
+          c.width = v.videoWidth;
+          c.height = v.videoHeight;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(v, 0, 0);
+          const img = ctx.getImageData(0, 0, c.width, c.height);
+          const hit = window.jsQR(img.data, img.width, img.height);
+          if (hit?.data) {
+            startPlateSession(hit.data);
+            return;
+          }
+        }
+        activeRaf = requestAnimationFrame(scanLoop);
+      };
+      activeRaf = requestAnimationFrame(scanLoop);
+    } catch {
+      msgEl.textContent = '無法存取相機權限，請改用手動輸入機器代碼。';
+    }
+  });
+
+  document.getElementById('plate-stop-qr')?.addEventListener('click', () => {
+    cleanupMedia();
+    render();
+  });
+}
+
+function bindTasksEvents() {
+  let proofImg = '';
+  document.getElementById('task-proof-img')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    try {
+      proofImg = await readFileAsDataUrl(file, 1.5);
+      document.getElementById('task-img-name').textContent = file ? file.name : '';
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+
+  document.getElementById('task-verify-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const taskId = form.dataset.taskId;
+    const proofText = document.getElementById('task-proof-text').value.trim();
+    const btn = document.getElementById('task-verify-btn');
+    const feedback = document.getElementById('task-ai-feedback');
+    btn.disabled = true;
+    feedback.innerHTML = '';
+
+    try {
+      const res = await api('/api/tasks/verify', {
+        method: 'POST',
+        body: { taskId, proofText, imageBase64: proofImg }
+      });
+      state.user = res.user;
+      notify(`通過 AI 判斷，獲得 +${res.task.points} 點。`);
+      await loadDataForRoute('tasks');
+      render();
+    } catch (err) {
+      btn.disabled = false;
+      feedback.innerHTML = `<div class="notice error mt-12">${err.message}</div>`;
+    }
+  });
+}
+
+function bindRecordsEvents() {
+  document.getElementById('rec-range')?.addEventListener('change', async (e) => {
+    state.recordsRange = e.target.value;
+    await loadDataForRoute('records');
+    render();
+  });
+  document.getElementById('rec-type')?.addEventListener('change', async (e) => {
+    state.recordsType = e.target.value;
+    await loadDataForRoute('records');
+    render();
+  });
+  document.getElementById('btn-water-pet')?.addEventListener('click', async () => {
+    try {
+      const res = await api('/api/pet/interact', { method: 'POST' });
+      state.user = res.user;
+      notify(`已完成每日灌溉，${res.pet.petName} 目前 Lv.${res.pet.level}。`);
+      await loadDataForRoute('records');
+      render();
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+}
+
+function bindCommunityEvents() {
+  let pendingPostImg = '';
+  document.getElementById('post-img-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    try {
+      pendingPostImg = await readFileAsDataUrl(file, 1.5);
+      document.getElementById('post-img-name').textContent = file ? file.name : '';
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+
+  document.getElementById('post-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/community/posts', {
+        method: 'POST',
+        body: { tag: fd.get('tag'), content: fd.get('content'), imageDataUrl: pendingPostImg }
+      });
+      notify('已發布動態。');
+      await loadDataForRoute('community');
+      render();
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+
+  document.querySelectorAll('[data-filter-tag]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.communityTag = btn.dataset.filterTag;
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-board]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.communityBoard = btn.dataset.board;
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-del-post]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await api(`/api/community/posts/${encodeURIComponent(btn.dataset.delPost)}`, { method: 'DELETE' });
+        notify('已刪除貼文。');
+        await loadDataForRoute('community');
+        render();
+      } catch (err) {
+        notify(err.message, true);
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-like-post]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/api/community/posts/${encodeURIComponent(btn.dataset.likePost)}/like`, { method: 'POST' });
+      await loadDataForRoute('community');
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-cmt-form]').forEach((form) => {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const content = new FormData(form).get('comment');
+      await api(`/api/community/posts/${encodeURIComponent(form.dataset.cmtForm)}/comments`, {
+        method: 'POST',
+        body: { content }
+      });
+      await loadDataForRoute('community');
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-del-cmt]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/api/community/comments/${encodeURIComponent(btn.dataset.delCmt)}`, { method: 'DELETE' });
+      await loadDataForRoute('community');
+      render();
+    });
+  });
+
+  document.getElementById('add-friend-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const studentId = document.getElementById('friend-id-input').value.trim();
+    try {
+      const res = await api('/api/community/friends', { method: 'POST', body: { studentId } });
+      notify(`已將 ${res.nickname} 加為好友。`);
+      await loadDataForRoute('community');
+      render();
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+
+  document.querySelectorAll('[data-del-friend]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/api/community/friends/${encodeURIComponent(btn.dataset.delFriend)}`, { method: 'DELETE' });
+      notify('已移除好友。');
+      await loadDataForRoute('community');
+      render();
+    });
+  });
+}
+
+function saveCart() {
+  localStorage.setItem(CART_KEY, JSON.stringify(state.cart));
+}
+
+function bindShopEvents() {
+  const isEn = state.lang === 'en';
+  document.querySelectorAll('[data-shop-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.shopTab = btn.dataset.shopTab;
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-open-item]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const item = state.shopData?.items?.find((i) => i.id === card.dataset.openItem);
+      if (!item) return;
+      dialogEl.innerHTML = `
+        <div class="activity-popup">
+          <button type="button" class="popup-close" id="shop-modal-close">×</button>
+          <div class="popup-body">
+            <span class="news-tag">${isEn ? item.categoryEn : item.categoryZh}</span>
+            <h2>${isEn ? item.nameEn : item.nameZh}</h2>
+            <p>${isEn ? item.descriptionEn : item.descriptionZh}</p>
+            <div class="item-detail-grid">
+              <div><span>${isEn ? 'Points Needed' : '所需點數'}</span><strong>${item.pointsCost} ${isEn ? 'pts' : '點'}</strong></div>
+              <div><span>${isEn ? 'Stock Left' : '剩餘數量'}</span><strong>${item.stock}</strong></div>
+            </div>
+            <p class="small muted mt-12"><strong>${isEn ? 'Pickup Window:' : '兌換期限：'}</strong>${isEn ? item.redeemWindowEn : item.redeemWindowZh}</p>
+            <div class="btn-row mt-20">
+              <button type="button" class="btn btn--primary full" id="btn-add-cart" ${item.stock < 1 ? 'disabled' : ''}>
+                ${item.stock < 1 ? (isEn ? 'Out of Stock' : '已兌換完畢') : (isEn ? 'Add to Cart' : '加入購物車')}
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+      dialogEl.showModal();
+      document.getElementById('shop-modal-close').onclick = () => dialogEl.close();
+      document.getElementById('btn-add-cart').onclick = () => {
+        const existing = state.cart.find((c) => c.itemId === item.id);
+        if (existing) existing.qty = Math.min(item.stock, existing.qty + 1);
+        else state.cart.push({ itemId: item.id, qty: 1 });
+        saveCart();
+        dialogEl.close();
+        notify(`已將「${isEn ? item.nameEn : item.nameZh}」加入購物車。`);
+        render();
+      };
+    });
+  });
+
+  document.querySelectorAll('[data-cart-qty]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [id, delta] = btn.dataset.cartQty.split(':');
+      const entry = state.cart.find((c) => c.itemId === id);
+      if (!entry) return;
+      entry.qty += Number(delta);
+      if (entry.qty <= 0) state.cart = state.cart.filter((c) => c.itemId !== id);
+      saveCart();
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-cart-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.cart = state.cart.filter((c) => c.itemId !== btn.dataset.cartDel);
+      saveCart();
+      render();
+    });
+  });
+
+  document.getElementById('shop-checkout-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const storeBranch = document.getElementById('checkout-store').value;
+    try {
+      const res = await api('/api/shop/checkout', {
+        method: 'POST',
+        body: { items: state.cart, storeBranch }
+      });
+      state.cart = [];
+      saveCart();
+      state.user = res.user;
+      state.shopTab = 'orders';
+      notify(`兌換成功，取貨碼：${res.order.pickupCode}`);
+      await loadDataForRoute('shop');
+      render();
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+}
+
+function bindBooksEvents() {
+  const isEn = state.lang === 'en';
+  const campuses = state.bootstrap?.campuses || [];
+  const depts = state.bootstrap?.departments || [];
+
+  document.getElementById('book-search')?.addEventListener('input', (e) => {
+    state.bookFilter.q = e.target.value;
+    render();
+    const el = document.getElementById('book-search');
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  });
+  document.getElementById('book-filter-campus')?.addEventListener('change', (e) => {
+    state.bookFilter.campus = e.target.value; render();
+  });
+  document.getElementById('book-filter-dept')?.addEventListener('change', (e) => {
+    state.bookFilter.dept = e.target.value; render();
+  });
+  document.getElementById('book-filter-cond')?.addEventListener('change', (e) => {
+    state.bookFilter.condition = e.target.value; render();
+  });
+
+  document.getElementById('btn-open-post-book')?.addEventListener('click', () => {
+    let bookImg = '';
+    dialogEl.innerHTML = `
+      <div class="activity-popup">
+        <button type="button" class="popup-close" id="book-modal-close">×</button>
+        <form class="popup-body stack-form" id="book-post-form">
+          <h2>${isEn ? 'Post a Used Textbook' : '刊登二手書資訊'}</h2>
+          <div class="field"><label>${isEn ? 'Book Title' : '書名'}</label><input name="title" required></div>
+          <div class="two-col-fields">
+            <div class="field"><label>${isEn ? 'Department' : '科系'}</label>
+              <select name="department" required>${depts.map((d) => `<option value="${d}">${d}</option>`).join('')}</select>
+            </div>
+            <div class="field"><label>${isEn ? 'Course' : '課程名稱'}</label><input name="course"></div>
+          </div>
+          <div class="two-col-fields">
+            <div class="field"><label>${isEn ? 'Condition' : '書況'}</label>
+              <select name="condition">
+                <option value="全新">全新</option>
+                <option value="九成新">九成新</option>
+                <option value="良好">良好</option>
+                <option value="有筆記">有筆記</option>
+              </select>
+            </div>
+            <div class="field"><label>${isEn ? 'Price (NTD)' : '價格 (NT$)'}</label><input name="priceNtd" type="number" min="0" required></div>
+          </div>
+          <div class="two-col-fields">
+            <div class="field"><label>${isEn ? 'Meetup Campus' : '面交校區'}</label>
+              <select name="campus" required>${campuses.map((c) => `<option value="${c.nameZh}">${c.nameZh}</option>`).join('')}</select>
+            </div>
+            <div class="field"><label>${isEn ? 'Contact Method' : '聯絡方式'}</label>
+              <select name="contactMethod">
+                <option value="LINE">LINE</option>
+                <option value="Email">Email</option>
+                <option value="IG">Instagram</option>
+              </select>
+            </div>
+          </div>
+          <div class="field"><label>${isEn ? 'Contact Info' : '聯絡帳號'}</label><input name="contactValue" required></div>
+          <div class="field"><label>${isEn ? 'Notes' : '書況說明'}</label><textarea name="description" rows="2"></textarea></div>
+          <div class="field"><label>${isEn ? 'Photo' : '書籍照片'}</label><input type="file" id="book-img-file" accept="image/*"></div>
+          <button type="submit" class="btn btn--primary full">${isEn ? 'Publish Listing' : '確認刊登'}</button>
+        </form>
+      </div>
+    `;
+    dialogEl.showModal();
+    document.getElementById('book-modal-close').onclick = () => dialogEl.close();
+    document.getElementById('book-img-file')?.addEventListener('change', async (ev) => {
+      try { bookImg = await readFileAsDataUrl(ev.target.files?.[0], 1.5); } catch (err) { notify(err.message, true); }
+    });
+    document.getElementById('book-post-form').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      try {
+        await api('/api/books', {
+          method: 'POST',
+          body: {
+            title: fd.get('title'),
+            department: fd.get('department'),
+            course: fd.get('course'),
+            condition: fd.get('condition'),
+            priceNtd: Number(fd.get('priceNtd')),
+            campus: fd.get('campus'),
+            contactMethod: fd.get('contactMethod'),
+            contactValue: fd.get('contactValue'),
+            description: fd.get('description'),
+            imageDataUrl: bookImg
+          }
+        });
+        dialogEl.close();
+        notify('二手書已刊登完成。');
+        await loadDataForRoute('books');
+        render();
+      } catch (err) {
+        notify(err.message, true);
+      }
+    };
+  });
+
+  document.querySelectorAll('[data-toggle-book]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const [id, status] = btn.dataset.toggleBook.split(':');
+      await api(`/api/books/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status } });
+      await loadDataForRoute('books');
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-del-book]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/api/books/${encodeURIComponent(btn.dataset.delBook)}`, { method: 'DELETE' });
+      notify('已刪除刊登。');
+      await loadDataForRoute('books');
+      render();
+    });
+  });
+}
+
+function bindProfileEvents() {
+  document.querySelectorAll('#profile-edit-form input[name="avatar"]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      document.querySelectorAll('#profile-edit-form .avatar-opt').forEach((l) => l.classList.remove('selected'));
+      inp.closest('.avatar-opt')?.classList.add('selected');
+    });
+  });
+
+  document.getElementById('profile-edit-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const res = await api('/api/profile', {
+        method: 'PATCH',
+        body: {
+          avatar: fd.get('avatar'),
+          nickname: fd.get('nickname'),
+          campus: fd.get('campus'),
+          department: fd.get('department'),
+          petName: fd.get('petName')
+        }
+      });
+      state.user = res.user;
+      notify('個人資料已儲存。');
+      render();
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+
+  document.getElementById('profile-pw-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/profile/password', {
+        method: 'POST',
+        body: { oldPassword: fd.get('oldPassword'), newPassword: fd.get('newPassword') }
+      });
+      e.target.reset();
+      notify('密碼已更新。');
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+
+  document.getElementById('btn-profile-logout')?.addEventListener('click', async () => {
+    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    state.token = '';
+    state.user = null;
+    localStorage.removeItem(TOKEN_KEY);
+    notify('已登出帳號。');
+    go('home');
+  });
+
+  document.getElementById('btn-delete-account')?.addEventListener('click', () => {
+    const isEn = state.lang === 'en';
+    dialogEl.innerHTML = `
+      <div class="activity-popup">
+        <button type="button" class="popup-close" id="del-acct-close">×</button>
+        <form class="popup-body stack-form" id="del-acct-form">
+          <h2 class="danger-text">${isEn ? 'Confirm Account Deletion' : '確認刪除帳號'}</h2>
+          <p class="small muted">${isEn ? `Type DELETE or ${state.user.studentId} to confirm.` : `請輸入 DELETE 或您的學號 ${state.user.studentId} 以確認刪除：`}</p>
+          <input id="del-confirm-input" required placeholder="DELETE">
+          <button type="submit" class="btn btn--danger full">${isEn ? 'Permanently Delete' : '確認刪除'}</button>
+        </form>
+      </div>
+    `;
+    dialogEl.showModal();
+    document.getElementById('del-acct-close').onclick = () => dialogEl.close();
+    document.getElementById('del-acct-form').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const confirmText = document.getElementById('del-confirm-input').value;
+      try {
+        await api('/api/profile', { method: 'DELETE', body: { confirmText } });
+        dialogEl.close();
+        state.token = '';
+        state.user = null;
+        localStorage.removeItem(TOKEN_KEY);
+        notify('帳號已刪除。');
+        go('home');
+      } catch (err) {
+        notify(err.message, true);
+      }
+    };
+  });
+}
+
+function bindAiEvents() {
+  let pendingImg = '';
+  let pendingImgName = '';
+  const box = document.getElementById('ai-messages');
+  if (box) box.scrollTop = box.scrollHeight;
+
+  document.getElementById('ai-img-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    try {
+      pendingImg = await readFileAsDataUrl(file, 1.5);
+      pendingImgName = file ? file.name : '';
+      document.getElementById('ai-img-badge').textContent = pendingImgName ? pendingImgName : '';
+    } catch (err) {
+      notify(err.message, true);
+    }
+  });
+
+  const sendMessage = async (textOverride) => {
+    const input = document.getElementById('ai-text-input');
+    const msg = textOverride !== undefined ? textOverride : input.value.trim();
+    if (!msg && !pendingImg) return;
+    const sendBtn = document.getElementById('ai-send-btn');
+    sendBtn.disabled = true;
+    try {
+      const res = await api('/api/ai/chat', {
+        method: 'POST',
+        body: {
+          message: msg,
+          imageBase64: pendingImg,
+          imageName: pendingImgName,
+          lang: state.lang
+        }
+      });
+      pendingImg = '';
+      pendingImgName = '';
+      if (res.user) state.user = res.user;
+      state.aiHistory = [...(state.aiHistory || []), res.userMsg, res.botMsg];
+      render();
+    } catch (err) {
+      notify(err.message, true);
+      sendBtn.disabled = false;
+    }
+  };
+
+  document.getElementById('ai-chat-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    sendMessage();
+  });
+
+  document.querySelectorAll('[data-ai-quick]').forEach((btn) => {
+    btn.addEventListener('click', () => sendMessage(btn.dataset.aiQuick));
+  });
+
+  document.getElementById('btn-ai-clear')?.addEventListener('click', async () => {
+    await api('/api/ai/history', { method: 'DELETE' });
+    state.aiHistory = [];
+    notify('對話紀錄已清空。');
+    render();
+  });
+}
+
+async function render() {
+  cleanupMedia();
+  let route = getRoute();
+
+  try {
+    await loadDataForRoute(route);
+  } catch (err) {
+    notify(err.message, true);
+  }
+
+  if (PROTECTED_ROUTES.has(route) && !state.user) {
+    state.intendedRoute = route;
+    notify(t(state.lang, 'needLoginMsg'));
+    route = 'login';
+    history.replaceState(null, '', '#/login');
+  }
+
+  if (route === 'login' && state.user) {
+    route = 'home';
+    history.replaceState(null, '', '#/');
+  }
+
+  let bodyHtml = '';
+  if (route === 'home') bodyHtml = renderHomePage(state);
+  else if (route === 'login') bodyHtml = renderLoginPage(state);
+  else if (route === 'bus') bodyHtml = renderBusPage(state);
+  else if (route === 'power') bodyHtml = renderPowerPage(state);
+  else if (route === 'plate') bodyHtml = renderPlatePage(state);
+  else if (route === 'tasks') bodyHtml = renderTasksPage(state);
+  else if (route === 'records') bodyHtml = renderRecordsPage(state);
+  else if (route === 'community') bodyHtml = renderCommunityPage(state);
+  else if (route === 'shop') bodyHtml = renderShopPage(state);
+  else if (route === 'books') bodyHtml = renderBooksPage(state);
+  else if (route === 'profile') bodyHtml = renderProfilePage(state);
+  else if (route === 'ai') bodyHtml = renderAiPage(state);
+  else bodyHtml = renderHomePage(state);
+
+  appEl.innerHTML = `${renderNavbar(route)}<main id="main" class="${route === 'home' ? 'home-main' : 'sub-main'}">${bodyHtml}</main>`;
+
+  bindCommonEvents();
+  if (route === 'home') {
+    bindHomeEvents();
+    if (state.pendingScroll) {
+      const sel = state.pendingScroll;
+      state.pendingScroll = '';
+      setTimeout(() => document.querySelector(sel)?.scrollIntoView({ behavior: 'smooth' }), 80);
+    }
+  } else if (route === 'login') bindLoginEvents();
+  else if (route === 'bus') bindBusEvents();
+  else if (route === 'power') bindPowerEvents();
+  else if (route === 'plate') bindPlateEvents();
+  else if (route === 'tasks') bindTasksEvents();
+  else if (route === 'records') bindRecordsEvents();
+  else if (route === 'community') bindCommunityEvents();
+  else if (route === 'shop') bindShopEvents();
+  else if (route === 'books') bindBooksEvents();
+  else if (route === 'profile') bindProfileEvents();
+  else if (route === 'ai') bindAiEvents();
+}
+
+window.addEventListener('hashchange', () => {
+  window.scrollTo(0, 0);
+  render();
+});
+
+dialogEl.addEventListener('click', (e) => {
+  if (e.target === dialogEl) dialogEl.close();
+});
+
+setTimeout(() => {
+  document.getElementById('splash')?.classList.add('done');
+}, 450);
+
+render();

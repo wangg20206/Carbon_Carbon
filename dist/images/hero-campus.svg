@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#081512"/>
+      <stop offset="0.55" stop-color="#0f2b23"/>
+      <stop offset="1" stop-color="#1a4335"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="72%" cy="38%" r="45%">
+      <stop offset="0" stop-color="#52b788" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#081512" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#sky)"/>
+  <rect width="1600" height="900" fill="url(#glow)"/>
+  <g fill="#d8f3dc" opacity="0.6">
+    <circle cx="220" cy="140" r="2"/><circle cx="480" cy="95" r="1.5"/><circle cx="710" cy="180" r="2.2"/>
+    <circle cx="960" cy="110" r="1.8"/><circle cx="1220" cy="160" r="2.5"/><circle cx="1410" cy="240" r="1.6"/>
+  </g>
+  <path d="M-80 620 Q 750 180 1680 340" fill="none" stroke="#95d5b2" stroke-width="2.5" opacity="0.45"/>
+  <path d="M0 720 L180 680 L240 610 L360 610 L390 660 L540 650 L620 570 L760 570 L820 670 L1050 640 L1180 590 L1320 630 L1600 680 L1600 900 L0 900 Z" fill="#08120e" opacity="0.88"/>
+</svg>
